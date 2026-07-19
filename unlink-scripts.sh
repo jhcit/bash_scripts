@@ -1,58 +1,44 @@
 #!/bin/bash
 
-# Ensure the script is run as root
+# Se till att skriptet körs som root
 if [ "$EUID" -ne 0 ]; then
-  echo "❌ Error: Please run this script with sudo."
+  echo "❌ Error: Vänligen kör detta skript med sudo."
   exit 1
 fi
 
 echo "=========================================="
-echo " Tailscale Bridge & NAT Setup Utility"
+echo " Script Unlinker Utility"
 echo "=========================================="
 
-# 1. Automatically detect the default network interface
-DETECTED_IFACE=$(ip route show | grep default | awk '{print $5}' | head -n1)
+TARGET_DIR="/usr/local/bin"
+echo "🔍 Söker efter matchande symlänkar i $TARGET_DIR..."
 
-if [ -z "$DETECTED_IFACE" ]; then
-    echo "⚠️ Warning: Could not automatically detect a default network interface."
-    read -p "Please enter your physical network interface manually (e.g., eth0): " IFACE
-else
-    # 2. Let the user confirm or specify a different interface
-    read -p "Detected default interface is [$DETECTED_IFACE]. Press Enter to use it, or type a different one: " USER_IFACE
+REMOVED_COUNT=0
+
+# Hitta alla .sh-filer i undermappar (djup 2 eller mer)
+while read -r sub_script; do
+    SCRIPT_NAME=$(basename "$sub_script")
+    LINK_PATH="$TARGET_DIR/$SCRIPT_NAME"
     
-    # Use detected interface if user pressed enter, otherwise use what they typed
-    if [ -z "$USER_IFACE" ]; then
-        IFACE=$DETECTED_IFACE
-    else
-        IFACE=$USER_IFACE
+    # Kontrollera om det finns en symlänk med det namnet i /usr/local/bin
+    if [ -L "$LINK_PATH" ]; then
+        RESOLVED_PATH=$(readlink -f "$LINK_PATH")
+        ACTUAL_PATH=$(realpath "$sub_script")
+        
+        # Säkerhetskontroll: Ta bara bort länken om den pekar på just din fil
+        if [ "$RESOLVED_PATH" == "$ACTUAL_PATH" ]; then
+            rm "$LINK_PATH"
+            echo "🗑️ Tog bort länk: $SCRIPT_NAME"
+            ((REMOVED_COUNT++))
+        fi
     fi
-fi
+done < <(find . -mindepth 2 -name "*.sh" -type f)
 
-echo "➡️ Using network interface: $IFACE"
 echo "------------------------------------------"
-
-# 3. Check firewall type and apply rules
-if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "active"; then
-    echo "🔥 UFW (Uncomplicated Firewall) detected active. Applying UFW rules..."
-    
-    ufw route allow in on tailscale0 out on "$IFACE"
-    ufw route allow in on "$IFACE" out on tailscale0
-    ufw reload
-    
-    echo "✅ UFW rules applied and reloaded."
+if [ "$REMOVED_COUNT" -eq 0 ]; then
+  echo "ℹ️ Inga matchande symlänkar hittades att ta bort."
 else
-    echo "🛡️ UFW not active. Falling back to universal iptables rules..."
-    
-    # Apply standard iptables MASQUERADE and forwarding
-    iptables -t nat -A POSTROUTING -o "$IFACE" -j MASQUERADE
-    iptables -A FORWARD -i tailscale0 -o "$IFACE" -m state --state RELATED,ESTABLISHED -j ACCEPT
-    iptables -A FORWARD -i "$IFACE" -o tailscale0 -j ACCEPT
-    
-    echo "✅ iptables rules applied successfully."
+  echo "✨ Klar! Tog bort $REMOVED_COUNT symlänk(ar) från $TARGET_DIR."
 fi
-
-echo "------------------------------------------"
-echo "🎉 Setup complete! Your Tailscale bridge is active."
-echo "💡 Remember to test pinging a local device from a remote Tailscale node."
 echo "=========================================="
 

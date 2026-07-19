@@ -1,58 +1,38 @@
 #!/bin/bash
 
-# Ensure the script is run as root
+# Se till att skriptet körs som root
 if [ "$EUID" -ne 0 ]; then
-  echo "❌ Error: Please run this script with sudo."
+  echo "❌ Error: Vänligen kör detta skript med sudo."
   exit 1
 fi
 
 echo "=========================================="
-echo " Tailscale Bridge & NAT Setup Utility"
+echo " Script Linker Utility"
 echo "=========================================="
 
-# 1. Automatically detect the default network interface
-DETECTED_IFACE=$(ip route show | grep default | awk '{print $5}' | head -n1)
+TARGET_DIR="/usr/local/bin"
+echo "🔗 Söker efter skript i undermappar för att länka i $TARGET_DIR..."
 
-if [ -z "$DETECTED_IFACE" ]; then
-    echo "⚠️ Warning: Could not automatically detect a default network interface."
-    read -p "Please enter your physical network interface manually (e.g., eth0): " IFACE
-else
-    # 2. Let the user confirm or specify a different interface
-    read -p "Detected default interface is [$DETECTED_IFACE]. Press Enter to use it, or type a different one: " USER_IFACE
-    
-    # Use detected interface if user pressed enter, otherwise use what they typed
-    if [ -z "$USER_IFACE" ]; then
-        IFACE=$DETECTED_IFACE
-    else
-        IFACE=$USER_IFACE
-    fi
-fi
+SCRIPT_COUNT=0
 
-echo "➡️ Using network interface: $IFACE"
-echo "------------------------------------------"
-
-# 3. Check firewall type and apply rules
-if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "active"; then
-    echo "🔥 UFW (Uncomplicated Firewall) detected active. Applying UFW rules..."
+# Hitta alla .sh-filer i undermappar (djup 2 eller mer)
+while read -r sub_script; do
+    SCRIPT_NAME=$(basename "$sub_script")
     
-    ufw route allow in on tailscale0 out on "$IFACE"
-    ufw route allow in on "$IFACE" out on tailscale0
-    ufw reload
+    # Gör originalfilen exekverbar
+    chmod +x "$sub_script"
     
-    echo "✅ UFW rules applied and reloaded."
-else
-    echo "🛡️ UFW not active. Falling back to universal iptables rules..."
-    
-    # Apply standard iptables MASQUERADE and forwarding
-    iptables -t nat -A POSTROUTING -o "$IFACE" -j MASQUERADE
-    iptables -A FORWARD -i tailscale0 -o "$IFACE" -m state --state RELATED,ESTABLISHED -j ACCEPT
-    iptables -A FORWARD -i "$IFACE" -o tailscale0 -j ACCEPT
-    
-    echo "✅ iptables rules applied successfully."
-fi
+    # Skapa den symboliska länken i /usr/local/bin
+    ln -sf "$(realpath "$sub_script")" "$TARGET_DIR/$SCRIPT_NAME"
+    echo "✅ Länkad: $SCRIPT_NAME -> $sub_script"
+    ((SCRIPT_COUNT++))
+done < <(find . -mindepth 2 -name "*.sh" -type f)
 
 echo "------------------------------------------"
-echo "🎉 Setup complete! Your Tailscale bridge is active."
-echo "💡 Remember to test pinging a local device from a remote Tailscale node."
+if [ "$SCRIPT_COUNT" -eq 0 ]; then
+    echo "ℹ️ Inga skript (.sh) hittades i undermapparna."
+else
+    echo "🔗 Klart! Länkade $SCRIPT_COUNT skript till $TARGET_DIR."
+fi
 echo "=========================================="
 
