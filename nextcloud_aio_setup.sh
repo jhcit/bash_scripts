@@ -9,6 +9,9 @@ sudo docker run \
 --publish 8443:8443 \
 --env NEXTCLOUD_DATADIR="/home/jhcit/raid/nextcloud_storage" \
 --env SKIP_DOMAIN_VALIDATION=true \
+--env APACHE_PORT=11000 \
+--env APACHE_IP_BINDING=0.0.0.0 \
+--env TALK_PORT=443 \
 --volume nextcloud_aio_mastercontainer:/mnt/docker-aio-config \
 --volume /var/run/docker.sock:/var/run/docker.sock:ro \
 ghcr.io/nextcloud-releases/all-in-one:latest
